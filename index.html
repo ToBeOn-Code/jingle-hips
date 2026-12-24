@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Jingle Hips</title>
-<meta name="claude:search" content="A Christmas rhythm game. Four cartoon handbell ringers in plaid vests stand on a theatre stage and ring the bells on their belts by swinging their hips. Play carols with four keys or by touch, hold long notes, score points and build combos. A sheet music editor lets you write, save and share your own songs. Similar to four-key music games.">
+<meta name="claude:search" content="A Christmas rhythm game. It opens like a stage show, with a curtain, spotlights and a Play button. Four cartoon handbell ringers in plaid vests stand on a theatre stage and ring the bells on their belts by swinging their hips. Play carols with four keys or by touch, hold long notes, score points and build combos. A sheet music editor lets you write, save and share your own songs. Similar to four-key music games.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Berkshire+Swash&family=Figtree:wght@400;600;800&display=swap">
 <style>
@@ -33,6 +33,11 @@ button.go{background:var(--brass);color:var(--ink);font-weight:800}
 .seg button{flex:1;background:none;padding:6px 8px}
 .seg button[aria-pressed=true]{background:var(--red)}
 .hint{font-size:14px;color:#cfe3d6}
+#show{position:fixed;inset:0;pointer-events:none}
+#show button{pointer-events:auto;position:absolute}
+#raise{left:50%;top:56%;transform:translateX(-50%);font-size:20px;padding:14px 30px;border-radius:14px;box-shadow:0 5px 0 #9a6410;white-space:nowrap}
+#enter{left:50%;bottom:16px;transform:translateX(-50%);font-size:24px;padding:10px 56px;border-radius:14px;box-shadow:0 5px 0 #9a6410}
+#skip{right:max(14px,2vw);bottom:14px;background:#4c0614}
 ul{list-style:none;margin:0;padding:0}
 #songs li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border-bottom:1px solid #2a6757;padding:7px 0}
 #songs .t{flex:1 1 120px;line-height:1.3}#songs b{display:block;font-size:17px}
@@ -78,13 +83,19 @@ input[type=range]{padding:0!important;min-height:44px;accent-color:var(--red);bo
 <body>
 <canvas id="c" aria-label="Four handbell ringers on a Christmas stage"></canvas>
 
-<section id="menu" class="panel"><div class="wrap">
+<section id="show">
+  <button class="go" id="raise">Start the show</button>
+  <button class="go" id="enter" hidden>Play</button>
+  <button id="skip">Skip the opening</button>
+</section>
+
+<section id="menu" class="panel" hidden><div class="wrap">
   <div class="side">
     <h1>Jingle Hips</h1>
     <p>Four very serious musicians. Four bells on their belts. No hands. Press a key when its note reaches the ring and that ringer swings.</p>
     <div class="seg" id="diff" role="group" aria-label="Difficulty"></div>
     <p class="hint" id="diffHint"></p>
-    <div class="row"><button class="go" id="new">Write a song</button><button id="paste">Add a song code</button><button id="opt">Settings</button></div>
+    <div class="row"><button class="go" id="new">Write a song</button><button id="paste">Add a song code</button><button id="opt">Settings</button><button id="replay">Opening show</button></div>
     <p class="hint keys">Keys: <b id="keyHint"></b>, or the arrow keys. On a phone, tap the four lanes.</p>
   </div>
   <ul id="songs"></ul>
@@ -225,10 +236,10 @@ function chart(song,df){
 
 
 /* ---------- sound: everything is synthesised ---------- */
-let ac,master,noise;
+let ac,master,noise,out;
 function audio(){
   if(!ac){ac=new(window.AudioContext||window.webkitAudioContext)();
-    const comp=ac.createDynamicsCompressor();master=ac.createGain();master.connect(comp).connect(ac.destination);
+    const comp=ac.createDynamicsCompressor();master=ac.createGain();master.connect(comp).connect(ac.destination);out=master;
     noise=ac.createBuffer(1,ac.sampleRate*.4,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
     vol()}
   if(ac.state!=='running'&&!(G&&G.paused))ac.resume();
@@ -237,14 +248,14 @@ const vol=()=>{if(master)master.gain.value=(store.volume/100)**2};
 function tone(f,t,v,len,type='sine',att=.003){
   const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+att);g.gain.exponentialRampToValueAtTime(.0004,t+len);
-  o.connect(g).connect(master);o.start(t);o.stop(t+len+.02)}
+  o.connect(g).connect(out);o.start(t);o.stop(t+len+.02)}
 const hz=m=>440*2**((m-69)/12);
 function bell(m,t,v=.32){const f=hz(m);[[1,1,1.7],[2,.42,1.1],[3,.24,.7],[4.2,.13,.4],[6.8,.07,.16]].forEach(([r,a,l])=>f*r<15000&&tone(f*r,t,v*a,l))}
-function hiss(t,v,len,freq,q=1){const s=ac.createBufferSource(),b=ac.createBiquadFilter(),g=ac.createGain();s.buffer=noise;b.type='bandpass';b.frequency.value=freq;b.Q.value=q;
-  g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0004,t+len);s.connect(b).connect(g).connect(master);s.start(t);s.stop(t+len+.02)}
+function hiss(t,v,len,freq,q=1){const s=ac.createBufferSource(),b=ac.createBiquadFilter(),g=ac.createGain();s.buffer=noise;s.loop=len>.38;b.type='bandpass';b.frequency.value=freq;b.Q.value=q;
+  g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0004,t+len);s.connect(b).connect(g).connect(out);s.start(t);s.stop(t+len+.02)}
 const sleigh=(t,v)=>{hiss(t,v,.09,8200,3);tone(6100,t,v*.12,.07)};
 const thud=t=>tone(150,t,.16,.09,'triangle');
-const kick=t=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(130,t);o.frequency.exponentialRampToValueAtTime(42,t+.12);g.gain.setValueAtTime(.5,t);g.gain.exponentialRampToValueAtTime(.001,t+.2);o.connect(g).connect(master);o.start(t);o.stop(t+.22)};
+const kick=t=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(130,t);o.frequency.exponentialRampToValueAtTime(42,t+.12);g.gain.setValueAtTime(.5,t);g.gain.exponentialRampToValueAtTime(.001,t+.2);o.connect(g).connect(out);o.start(t);o.stop(t+.22)};
 function backing(song,beat,t,level){
   const b=beat%song.beats,c=chordTones(song.chords[Math.floor(beat/song.beats)]),sp=60/song.bpm;
   sleigh(t,b?.13:.22);if(level>0)sleigh(t+sp/2,.09);
@@ -354,14 +365,15 @@ function head(g,i,C,c,x,y,now){
 }
 
 /* ---------- stage ---------- */
+const mix=(a,b,k)=>a+(b-a)*k,ease=k=>k<0?0:k>1?1:k*k*(3-2*k);
 const cv=$('c'),g=cv.getContext('2d'),bg=document.createElement('canvas');
 let W=0,H=0,S=0,LW=0,X0=0,view='menu',dpr=1;
 const flakes=Array.from({length:46},(_,i)=>({x:(i*.6180)%1,y:(i*.377)%1,r:1.2+i%4*.7,v:.02+i%5*.008}));
 function layout(){
   dpr=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHeight;
   cv.width=W*dpr;cv.height=H*dpr;
-  S=Math.round(H*(view==='menu'?.47:view==='edit'?(H>=640&&W>=700?.27:0):.57));
-  const tot=Math.min(W,view==='play'?760:Math.max(300,S*1.75));LW=tot/4;X0=(W-tot)/2;
+  S=Math.round(H*(view==='show'?mix(.93,.47,show.out):view==='menu'?.47:view==='edit'?(H>=640&&W>=700?.27:0):.57));
+  const tot=Math.min(W,view==='play'?760:Math.max(300,S*(view==='show'?mix(1.25,1.75,show.out):1.75)));LW=tot/4;X0=(W-tot)/2;
   $('menu').style.top=S+'px';$('edit').style.top=S+'px';
   if(S)paintBg();
 }
@@ -375,18 +387,25 @@ function tree(k,x,y,h){k.fillStyle='#5b3417';k.fillRect(x-h*.04,y-h*.12,h*.08,h*
   for(let i=0;i<13;i++){const q=i/13,r=h*(.31*(1-q*.8)),px=x+Math.sin(i*2.4)*r*.8,py=y-h*(.13+q*.72);E(k,px,py,h*.022,h*.022,LANE[i%4])}
   star(k,x,y-h*1.04,h*.07)}
 function star(k,x,y,r){k.fillStyle='#ffd766';k.beginPath();for(let i=0;i<10;i++){const a=i*Math.PI/5-Math.PI/2,q=i%2?r*.45:r;k.lineTo(x+Math.cos(a)*q,y+Math.sin(a)*q)}k.fill()}
+const sideW=()=>Math.max(W*.05,X0*.62);
+/* Both curtains, each cw wide. The folds squeeze together as they open. */
+function drapes(k,cw){const n=Math.max(5,Math.round(sideW()/28)),w=cw/n;
+  for(const d of[0,1]){k.save();if(d){k.translate(W,0);k.scale(-1,1)}
+    for(let i=0;i<n;i++){const x=i*w,q=k.createLinearGradient(x,0,x+w,0);q.addColorStop(0,'#7a0d22');q.addColorStop(.45,'#c41f3c');q.addColorStop(1,'#6d0c20');k.fillStyle=q;k.beginPath();k.moveTo(x,0);k.lineTo(x+w+1,0);k.lineTo(x+w+1,S*.93);k.quadraticCurveTo(x+w/2,S*.97,x,S*.93);k.fill();
+      k.strokeStyle='#f6bd3a';k.lineWidth=Math.max(3,S*.007);k.beginPath();k.moveTo(x,S*.915);k.quadraticCurveTo(x+w/2,S*.955,x+w,S*.915);k.stroke()}
+    k.restore()}}
+function valance(k){const vh=S*.13,n=Math.max(4,Math.round(W/130)),w=W/n;
+  for(let i=0;i<n;i++){const q=k.createLinearGradient(0,0,0,vh*1.4);q.addColorStop(0,'#6d0c20');q.addColorStop(1,'#b31a35');k.fillStyle=q;k.beginPath();k.moveTo(i*w,0);k.lineTo(i*w+w+1,0);k.lineTo(i*w+w+1,vh*.7);k.quadraticCurveTo(i*w+w/2,vh*1.6,i*w,vh*.7);k.fill();k.strokeStyle='#f6bd3a';k.lineWidth=4;k.beginPath();k.moveTo(i*w,vh*.7);k.quadraticCurveTo(i*w+w/2,vh*1.6,i*w+w,vh*.7);k.stroke()}}
 function paintBg(){
   bg.width=W*dpr;bg.height=H*dpr;const k=bg.getContext('2d');k.scale(dpr,dpr);
   let q=k.createLinearGradient(0,0,0,S);q.addColorStop(0,'#0b4a5c');q.addColorStop(1,'#3b9aa0');k.fillStyle=q;k.fillRect(0,0,W,S);
   k.strokeStyle='#d9f5f266';for(let i=0;i<Math.ceil(W/90);i++)snowflake(k,(i+.5)*90+Math.sin(i*5)*20,S*(.3+.28*Math.abs(Math.sin(i*2.1))),S*(.06+.05*(i%3)),i);
   const fl=S*.84;q=k.createLinearGradient(0,fl,0,S);q.addColorStop(0,'#8a4a22');q.addColorStop(1,'#c07735');k.fillStyle=q;k.fillRect(0,fl,W,S-fl);
   k.strokeStyle='#5f2f1455';k.lineWidth=1.5;for(let i=-12;i<=12;i++){k.beginPath();k.moveTo(W/2+i*W*.055,fl);k.lineTo(W/2+i*W*.085,S);k.stroke()}
-  const cw=Math.max(W*.05,X0*.62);
+  const cw=sideW();
   if(X0>120){tree(k,X0-LW*.22,fl+S*.07,S*.6);tree(k,W-X0+LW*.22,fl+S*.07,S*.6)}
-  for(const d of[0,1]){k.save();if(d){k.translate(W,0);k.scale(-1,1)}
-    const n=Math.max(2,Math.round(cw/30));for(let i=0;i<n;i++){const x=i*cw/n,w=cw/n+1;q=k.createLinearGradient(x,0,x+w,0);q.addColorStop(0,'#7a0d22');q.addColorStop(.45,'#c41f3c');q.addColorStop(1,'#6d0c20');k.fillStyle=q;k.beginPath();k.moveTo(x,0);k.lineTo(x+w,0);k.lineTo(x+w,S*.93);k.quadraticCurveTo(x+w/2,S*.97,x,S*.93);k.fill()}k.restore()}
-  const vh=S*.13,n=Math.max(4,Math.round(W/130)),w=W/n;
-  for(let i=0;i<n;i++){q=k.createLinearGradient(0,0,0,vh*1.4);q.addColorStop(0,'#6d0c20');q.addColorStop(1,'#b31a35');k.fillStyle=q;k.beginPath();k.moveTo(i*w,0);k.lineTo(i*w+w+1,0);k.lineTo(i*w+w+1,vh*.7);k.quadraticCurveTo(i*w+w/2,vh*1.6,i*w,vh*.7);k.fill();k.strokeStyle='#f6bd3a';k.lineWidth=4;k.beginPath();k.moveTo(i*w,vh*.7);k.quadraticCurveTo(i*w+w/2,vh*1.6,i*w+w,vh*.7);k.stroke()}
+  if(view!=='show')drapes(k,cw);
+  valance(k);
   // the pit, where the notes come from
   k.fillStyle='#0c3f34';k.fillRect(0,S,W,H-S);
   if(view==='play'){for(let i=0;i<4;i++){k.fillStyle=i%2?'#0a362d':'#0e4a3d';k.fillRect(X0+i*LW,S,LW,H-S);k.fillStyle=LANE[i]+'22';k.fillRect(lx(i)-LW*.07,S,LW*.14,H-S)}
@@ -403,9 +422,10 @@ function draw(now){
   if(!S){return}
   g.drawImage(bg,0,0,W,H);bulbs(now);
   if(!calm.matches){g.fillStyle='#ffffffb0';for(const f of flakes){const y=((f.y+now/1000*f.v*(1+level))%1)*S*.84+S*.13,x=(f.x*W+Math.sin(now/900+f.x*40)*12);g.beginPath();g.arc(x,y,f.r,0,7);g.fill()}}
-  const s=Math.min(LW/132,S*.8/330),fy=S-Math.max(12,S*.05);
+  const s=Math.min(LW/132,S*(view==='show'?mix(.56,.8,show.out):.8)/330),fy=S-Math.max(12,S*.05);
   for(let i=0;i<4;i++)ringer(g,i,lx(i),fy,s,now);
   if(view==='play'&&G)drawNotes(now);
+  if(view==='show')drawShow(now,s,fy);
 }
 
 /* ---------- the game ---------- */
@@ -503,7 +523,7 @@ function resume(){close();G.paused=false;G.last=null;ac.resume()}
 let opener;
 function dialog(h){opener=document.activeElement;$('card').innerHTML=h;$('modal').hidden=false;$('card').querySelector('button,input,textarea')?.focus({preventScroll:true})}
 function close(){$('modal').hidden=true;$('card').innerHTML='';opener?.focus?.({preventScroll:true})}
-function setView(v){view=v;document.body.className=v;$('menu').hidden=v!=='menu';$('edit').hidden=v!=='edit';$('hud').hidden=v!=='play';layout();if(v==='menu')menu();if(v==='edit')render();if(v==='play')document.activeElement?.blur()}
+function setView(v){view=v;document.body.className=v;$('show').hidden=v!=='show';$('menu').hidden=v!=='menu';$('edit').hidden=v!=='edit';$('hud').hidden=v!=='play';layout();if(v==='menu')menu();if(v==='edit')render();if(v==='play')document.activeElement?.blur()}
 const keyName=k=>({' ':'Space',arrowleft:'←',arrowright:'→',arrowup:'↑',arrowdown:'↓'})[k]||(k.length===1?k.toUpperCase():k);
 function menu(){
   $('diff').innerHTML=DIFF.map((d,i)=>`<button data-i="${i}" aria-pressed="${i===store.diff}">${d.name}</button>`).join('');
@@ -541,14 +561,15 @@ addEventListener('keydown',e=>{
     if(k==='tab'){const f=[...$('card').querySelectorAll('button,input,textarea')],a=document.activeElement;if(e.shiftKey&&a===f[0]){e.preventDefault();f.at(-1).focus()}else if(!e.shiftKey&&a===f.at(-1)){e.preventDefault();f[0].focus()}}return}
   if(view==='play'){if(k==='escape'||(k==='p'&&!store.keys.includes('p')))return pause();
     let i=store.keys.indexOf(k);if(i<0)i=ARROWS.indexOf(k);if(i<0||e.ctrlKey||e.metaKey)return;e.preventDefault();if(e.repeat)return;touch=false;if(!G.o.watch){pressed.add(i);press(i)}return}
+  if(view==='show'&&k==='escape')endShow();
   if(view==='edit')editKey(e,k)});
 addEventListener('keyup',e=>{const k=e.key.toLowerCase();let i=store.keys.indexOf(k);if(i<0)i=ARROWS.indexOf(k);if(i>=0&&pressed.delete(i))release(i)});
 cv.addEventListener('pointerdown',e=>{const i=Math.floor((e.clientX-X0)/LW);if(i<0||i>3)return;
   if(view==='play'){if(e.pointerType==='touch')touch=true;if(G.o.watch)return;e.preventDefault();ptr.set(e.pointerId,i);pressed.add(i);press(i)}
-  else if(e.clientY<S){audio();swing(i);bell([72,76,79,84][i],ac.currentTime,.25)}});
+  else if(view!=='show'&&e.clientY<S){audio();swing(i);bell([72,76,79,84][i],ac.currentTime,.25)}});
 for(const t of['pointerup','pointercancel'])addEventListener(t,e=>{const i=ptr.get(e.pointerId);if(i!==undefined){ptr.delete(e.pointerId);if(![...ptr.values()].includes(i)){pressed.delete(i);release(i)}}});
 $('pause').onclick=pause;
-document.addEventListener('visibilitychange',()=>{if(document.hidden){pause();stopPreview()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){pause();stopPreview();if(show.t0!==null&&showTime()<CUE.end)endShow(true)}});
 addEventListener('blur',()=>{for(const i of pressed)release(i);pressed.clear()});
 addEventListener('resize',()=>{layout();if(view==='edit')render()});
 
@@ -687,16 +708,112 @@ function stepPreview(){
   sheet.querySelectorAll('.gh').forEach((x,i)=>{const q=sysAt[i],b=tk/(D.beats*4);const on=q&&tk>=0&&b>=q.b0&&b<q.b0+q.nb;x.innerHTML=on?`<path d="M${q.xt(tk)} ${Y0-SP*4-14}V${Y0+18}" stroke="#a3162e" stroke-width="3"/>`:'';
     if(on&&pv.sys!==i){pv.sys=i;x.closest('.sys').scrollIntoView({block:'nearest'})}})}
 
+/* ---------- the opening ----------
+   Closed curtain, drum roll, curtain up, one entrance per ringer, then the title and a short dance.
+   Times are seconds from the moment the show starts. */
+const CUE={open:2.4,opened:4.3,intro:4.7,gap:.95,finale:8.7,dance:9.1,end:15.1};
+const ROLE=['Low bells','Big swings','Smooth moves','High notes'];
+let idle=0;
+const show={t0:null,out:0,leaving:null,bus:null,cues:[],bits:[]};
+async function startShow(){
+  if(show.t0!==null)return;
+  audio();show.t0=Infinity;$('raise').hidden=true;$('skip').focus({preventScroll:true});
+  await Promise.race([ac.resume(),new Promise(r=>setTimeout(r,400))]);
+  if(view!=='show'||show.leaving)return;
+  if(calm.matches){show.t0=performance.now()/1000-CUE.end;show.cues=[]}
+  else{show.t0=performance.now()/1000+.1;scoreShow(ac.currentTime+.1-(ac.outputLatency||0))}
+  show.bits=Array.from({length:90},(_,i)=>({x:(i*.618)%1,d:(i*.37)%1.6,v:.16+(i%7)*.03,r:4+i%4*2,c:LANE[i%4]}))}
+/* Schedule all of the opening's sound at once and list the matching swings. */
+function scoreShow(t){
+  const bus=show.bus=ac.createGain();bus.connect(master);out=bus;show.cues=[];
+  const crash=(t,v)=>{hiss(t,v,1.5,6500,.5);hiss(t,v*.6,.9,3200,.6);kick(t)};
+  for(let x=.3;x<CUE.open-.05;x+=.048)hiss(t+x,.05+.17*(x/CUE.open)**2,.06,1500+(Math.round(x/.048)%2)*350,.7);
+  crash(t+CUE.open,.34);
+  [60,64,67,72,76,79,84,88].forEach((m,i)=>bell(m,t+CUE.open+.1+i*.17,.17));
+  [[0,48],[.9,55]].forEach(([d,m])=>[0,4,7].forEach(x=>tone(hz(m+x),t+CUE.open+d,.12,1.1,'triangle',.03)));
+  [67,72,76,79].forEach((m,i)=>{const q=CUE.intro+i*CUE.gap;kick(t+q);hiss(t+q-.16,.14,.08,2000,.7);hiss(t+q-.08,.18,.08,2000,.7);bell(m,t+q,.36);bell(m+12,t+q,.1);show.cues.push({t:q,l:i,p:1.1})});
+  const f=CUE.finale;for(let x=f-.42;x<f;x+=.05)hiss(t+x,.2,.06,1700,.7);
+  crash(t+f,.4);[60,67,72,76].forEach((m,i)=>{bell(m,t+f,.24);show.cues.push({t:f,l:i,p:1.1})});
+  // the first four bars of the Jingle Bells chorus
+  const song=SONGS[0],map=lanes(song),tk=15/song.bpm,a=16*16,z=20*16;
+  for(let b=a/4;b<z/4;b++)backing(song,b,t+CUE.dance+(b*4-a)*tk,2);
+  for(const n of song.notes)if(n.t>=a&&n.t<z){const q=CUE.dance+(n.t-a)*tk;bell(midi(n),t+q,.3);show.cues.push({t:q,l:map.get(n),p:1})}
+  for(let i=0;i<170;i++)hiss(t+CUE.end-1.7+Math.random()*2.2,.03+Math.random()*.05,.04,900+Math.random()*1600,1.2);
+  out=master;show.cues.sort((a,b)=>a.t-b.t)}
+const showTime=()=>show.t0===null||show.t0===Infinity?-1:performance.now()/1000-show.t0;
+function stepShow(now){
+  const t=showTime();
+  if(show.leaving!==null){show.out=ease((now-show.leaving)/650);layout();if(show.out>=1){show.t0=show.leaving=null;setView('menu');$('songs').querySelector('.go')?.focus({preventScroll:true})}return}
+  while(show.cues.length&&show.cues[0].t<=t){const c=show.cues.shift();swing(c.l,c.p)}
+  level=t>=CUE.end?1:t>=CUE.finale?2:0;
+  beatPhase=t>=CUE.dance?((t-CUE.dance)*SONGS[0].bpm/60)%1:(now/900)%1;
+  if(t<CUE.end)return;
+  // the show is over: hold the lit stage until the player chooses Play
+  if($('enter').hidden){$('enter').hidden=false;$('skip').hidden=true;$('enter').focus({preventScroll:true})}
+  const b=Math.floor((t-CUE.end)/.7);if(b!==idle){idle=b;if(b%2)swing([0,2,1,3][(b>>1)%4],.8)}}
+function endShow(quick){
+  if(view!=='show'||show.leaving!==null)return;
+  if(show.bus){if(showTime()<CUE.end)show.bus.gain.setTargetAtTime(0,ac.currentTime,.06);const b=show.bus;show.bus=null;setTimeout(()=>b.disconnect(),1500)}
+  show.cues=[];level=0;show.t0=show.t0??0;show.leaving=performance.now()-(quick||calm.matches?650:0);
+  $('show').hidden=true;$('menu').hidden=false;menu()}
+function sign(y,w,now){
+  const h=w*.33,x=W/2-w/2;
+  g.strokeStyle='#f6bd3a';g.lineWidth=4;for(const q of[.2,.8]){g.beginPath();g.moveTo(x+w*q,0);g.lineTo(x+w*q,y);g.stroke()}
+  g.fillStyle='#00000040';g.beginPath();g.roundRect(x+5,y+8,w,h,18);g.fill();
+  g.fillStyle='#f6bd3a';g.beginPath();g.roundRect(x,y,w,h,18);g.fill();
+  g.fillStyle='#a3162e';g.beginPath();g.roundRect(x+w*.035,y+w*.035,w*.93,h-w*.07,11);g.fill();
+  const n=Math.round(w/26),m=Math.max(2,Math.round(h/26)),pt=(i,px,py)=>E(g,px,py,w*.0095,w*.0095,calm.matches||(i+Math.floor(now/260))%2?'#fffbe6':'#c0790f'),o=w*.0175;
+  for(let i=0;i<=n;i++){const px=x+o+(w-2*o)*i/n;pt(i,px,y+o);pt(i+1,px,y+h-o)}
+  for(let i=1;i<m;i++){const py=y+o+(h-2*o)*i/m;pt(i,x+o,py);pt(i+1,x+w-o,py)}
+  g.textAlign='center';g.textBaseline='middle';g.fillStyle='#fff8ea';g.font=w*.155+'px "Berkshire Swash",Georgia,serif';g.fillText('Jingle Hips',W/2,y+h*.41);
+  g.font='600 '+Math.max(13,w*.042)+'px Figtree,system-ui,sans-serif';g.fillStyle='#ffd766';g.fillText('The Christmas handbell show',W/2,y+h*.77)}
+const dim=document.createElement('canvas');
+function drawShow(now,s,fy){
+  const t=showTime(),fade=1-show.out,out=show.leaving!==null;
+  const shut=t<CUE.open&&!(out&&t<0)?1:1-ease((t-CUE.open)/(CUE.opened-CUE.open));
+  // confetti and the title sign
+  if(t>CUE.finale&&!calm.matches)for(const b of show.bits){const q=t-CUE.finale-b.d*.6;if(q<0)continue;const y=S*(.08+q*b.v*1.5);if(y>fy)continue;
+    g.save();g.globalAlpha=fade;g.translate(b.x*W+Math.sin(q*3+b.d*9)*16,y);g.rotate(q*4+b.d*8);g.scale(1,Math.cos(q*7+b.d*5));g.fillStyle=b.c;g.fillRect(-b.r/2,-b.r/2,b.r,b.r*1.5);g.restore()}
+  const w=Math.min(W*.82,S*.62,470);
+  if(t>CUE.finale){const q=Math.min(1,(t-CUE.finale)/.9),drop=calm.matches?1:1-Math.cos(q*9)*Math.exp(-q*5)*(1-q);sign(mix(-w*.35,S*.175,drop)-show.out*S*.6,w,now)}
+  // the curtain, opening from the middle
+  drapes(g,mix(sideW(),W/2+2,out&&t<CUE.opened?shut*fade:shut));valance(g);bulbs(now);
+  // darkness with holes cut by the spotlights
+  let dark=t<0?.42:t<CUE.finale?mix(.42,.8,ease(t/1)):.8*(1-ease((t-CUE.finale)/.35));dark*=fade;
+  const spots=[],hy=fy-150*s;
+  if(t<0)spots.push([W/2,S*.44,Math.min(W*.62,S*.62),S*.36]);
+  else if(t<CUE.open+.5)for(const d of[-1,1])spots.push([W/2+d*Math.sin(t*2.6)*W*.3,S*(.5+.12*Math.cos(t*3.3+d)),S*.17,S*.17]);
+  else if(t<CUE.finale){const i=Math.floor((t-CUE.intro+.12)/CUE.gap);for(let j=0;j<=Math.min(3,i);j++)spots.push([lx(j),hy,LW*.6,190*s*1.05])}
+  if(dark>.01){const z=.25,k=dim.getContext('2d');dim.width=Math.ceil(W*z);dim.height=Math.ceil(H*z);k.scale(z,z);k.fillStyle=`rgba(16,3,14,${dark})`;k.fillRect(0,0,W,H);k.globalCompositeOperation='destination-out';
+    for(const[x,y,rx,ry]of spots){k.save();k.translate(x,y);k.scale(rx,ry);const q=k.createRadialGradient(0,0,.55,0,0,1);q.addColorStop(0,'#000');q.addColorStop(1,'#0000');k.fillStyle=q;k.fillRect(-1,-1,2,2);k.restore()}
+    g.drawImage(dim,0,0,W,H);
+    if(t>0)for(const[x,y,rx]of spots){const q=g.createLinearGradient(0,0,0,y);q.addColorStop(0,'#fff3c44a');q.addColorStop(1,'#fff3c400');g.fillStyle=q;P(g,q,g=>{const sx=x+(W/2-x)*.35;g.moveTo(sx-8,0);g.lineTo(sx+8,0);g.lineTo(x+rx*.7,y);g.lineTo(x-rx*.7,y)})}}
+  const text=(m,x,y,z,c)=>{g.font=z+'px "Berkshire Swash",Georgia,serif';g.lineJoin='round';g.lineWidth=z*.2;g.strokeStyle='#2b1016';g.strokeText(m,x,y);g.fillStyle=c;g.fillText(m,x,y)};
+  g.textAlign='center';g.textBaseline='middle';
+  // names, as each ringer is lit
+  if(t>CUE.intro&&t<CUE.finale)for(let i=0;i<4;i++){const q=(t-CUE.intro-i*CUE.gap)/.18;if(q<0)continue;const z=Math.min(38,LW*.24)*(q<1?1.5-.5*q:1),y=fy-350*s*CAST[i].h-14;g.globalAlpha=Math.min(1,q);text(CAST[i].name,lx(i),y-z*.55,z,LANE[i]);g.font='600 '+Math.max(13,z*.42)+'px Figtree,system-ui,sans-serif';g.fillStyle='#fff';g.fillText(ROLE[i],lx(i),y+z*.3);g.globalAlpha=1}
+  if(t<0&&!out){const z=Math.min(92,W*.17);g.globalAlpha=show.t0===null?1:.6;text('Jingle Hips',W/2,S*.4,z,'#ffd766');g.font='600 '+Math.max(16,z*.23)+'px Figtree,system-ui,sans-serif';g.fillStyle='#fff8ea';g.fillText('The Christmas handbell show',W/2,S*.4+z*.78);g.globalAlpha=1}
+  // the audience
+  const r=Math.max(20,Math.min(36,W/22)),n=Math.ceil(W/(r*2.5))+1,cheer=t>CUE.finale&&t<CUE.end+2&&!calm.matches?1:0,sink=show.out*r*5;
+  for(let i=0;i<n;i++){const x=(i-.2+(i%3)*.12)*r*2.5,y=H-r*.75+(i%2)*r*.35-Math.abs(Math.sin(now/170+i*1.7))*r*.35*cheer+sink,c='#23060f';
+    E(g,x,y+r*1.75,r*1.35,r*1.2,c);E(g,x,y,r*.72,r*.85,c);
+    if(i%3===0){P(g,'#5c1020',g=>{g.moveTo(x-r*.75,y-r*.35);g.quadraticCurveTo(x-r*.2,y-r*1.9,x+r*.95,y-r*.8);g.quadraticCurveTo(x+r*.6,y-r*.7,x+r*.75,y-r*.35)});E(g,x+r*.98,y-r*.75,r*.2,r*.2,'#9c8078')}
+    if(cheer&&i%2)for(const d of[-1,1]){L(g,[x+d*r*.9,y+r*1.2,x+d*r*1.05,y-r*.7],r*.36,c)}}}
+$('raise').onclick=startShow;$('enter').onclick=()=>endShow();$('skip').onclick=()=>endShow();
+cv.addEventListener('click',()=>{if(view==='show')startShow()});
+$('replay').onclick=()=>{show.t0=null;show.out=0;show.leaving=null;$('enter').hidden=true;$('skip').hidden=false;setView('show');startShow()};
+
 /* ---------- main loop ---------- */
-let last=0,idle=0;
+let last=0;
 function frame(now){
   const dt=Math.min(.05,(now-last)/1000||0);last=now;
   if(view==='menu'){beatPhase=(now/700)%1;const b=Math.floor(now/700);if(b!==idle){idle=b;if($('modal').hidden&&b%2===0)swing([0,2,1,3,0,1,2,3][b/2%8],.8)}}
+  if(view==='show')stepShow(now);
   if(!G||!G.paused){tick();stepPreview();stepCast(dt)}
   draw(now);requestAnimationFrame(frame)}
 setInterval(()=>{if(G&&!G.over)schedule()},80);
 plaid=g.createPattern(mkPlaid(),'repeat');
-setView('menu');requestAnimationFrame(frame);
+setView('show');requestAnimationFrame(frame);
 document.fonts?.ready.then(()=>{if(view==='edit')render()});
 </script>
 </body>
