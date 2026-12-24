@@ -273,14 +273,34 @@ const CAST=[
  {name:'Lars',skin:'#eab48c',shade:'#cf9269',w:1.22,h:1.04},
  {name:'Dex',skin:'#7a4a30',shade:'#5f3622',w:.94,h:1},
  {name:'Nick',skin:'#d9a07a',shade:'#bd805a',w:1.3,h:.9}];
-const cast=CAST.map(()=>({h:0,hv:0,a:0,av:0,dir:1,mood:0,sad:0,down:false,rings:[]}));
-let level=0,beatPhase=0;
-function swing(i,p=1){const c=cast[i];c.dir*=-1;const k=calm.matches?.4:1;c.hv=(21+6*level)*p*k;c.av+=c.dir*(10+4*level)*p*k;c.sad=0;c.rings.push(0)}
+const cast=CAST.map(()=>({h:0,hv:0,a:0,av:0,dir:1,sad:0,down:false,rings:[],m:0,ph:0,amp:0,sway:0,hit:-9,until:0}));
+let level=0,beatPhase=0,flow=0,flowAt=-9;
+/* Momentum: c.m is one ringer's (0 to 1). It builds while a note is held and when that ringer's notes
+   come close together, then fades. flow is the same for the whole choir during a run of notes. */
+function swing(i,p=1,hold=0){
+  const c=cast[i],k=calm.matches?.4:1,now=performance.now()/1000;
+  if(p>.5){c.m=now-c.hit<.8?Math.min(1,c.m+.24):Math.max(c.m,.1);if(now-flowAt<.6)flow=Math.min(1,flow+.09);c.hit=flowAt=now;if(hold)c.until=now+hold}
+  c.dir*=-1;c.hv=(21+6*level+7*c.m)*p*k;
+  // a bell that is already moving gets pushed the way it is going
+  const way=c.m>.2&&Math.abs(c.av)>1?Math.sign(c.av):c.dir;
+  c.av+=way*(10+4*level+4*c.m)*p*k;c.sad=0;c.rings.push(0)}
 function stepCast(dt){
+  const now=performance.now()/1000,k=calm.matches?.25:1,hz=clamp((G?G.song.bpm:pv?pv.song.bpm:120)/120,.8,1.5);
+  if(now-flowAt>.6)flow=Math.max(0,flow-dt*.6);
   for(const c of cast){
+    const held=c.down||now<c.until;
+    if(held)c.m=Math.min(1,Math.max(c.m,.35)+dt*1.5);else if(now-c.hit>.45)c.m=Math.max(0,c.m-dt*.8);
+    c.ph+=dt*Math.PI*2*hz*(.8+(held?1.1:.5)*c.m);
+    const want=(held?.45+.55*c.m:Math.max(c.m>.3?c.m*.55:0,flow*.35))*k;c.amp+=(want-c.amp)*Math.min(1,dt*7);
+    c.sway=Math.sin(c.ph)*c.amp;
     for(let n=0;n<2;n++){const d=dt/2;
-      if(c.down&&!calm.matches){c.av+=Math.sin(performance.now()/22)*95*d;c.hv+=(.55+.35*Math.sin(performance.now()/38)-c.h)*260*d}
-      c.hv+=(-190*c.h-15*c.hv)*d;c.h+=c.hv*d;c.av+=(-85*Math.sin(c.a)-3.4*c.av)*d;c.a=clamp(c.a+c.av*d,-2.1,2.1)}
+      if(held&&!calm.matches){
+        const way=Math.sign(c.av)||c.dir;
+        // first pump the bell higher, then carry it right over the top
+        c.av+=c.m>.75?(way*(11+5*c.m)-c.av)*9*d+85*Math.sin(c.a)*d:way*42*d;
+        c.hv+=(.45+.4*Math.sin(c.ph*2)-c.h)*230*d}
+      c.hv+=(-190*c.h-15*c.hv)*d;c.h+=c.hv*d;c.av=clamp(c.av+(-85*Math.sin(c.a)-(3.4-1.7*c.m)*c.av)*d,-19,19);c.a+=c.av*d}
+    if(Math.abs(c.a)>Math.PI)c.a-=Math.sign(c.a)*2*Math.PI;
     c.sad=Math.max(0,c.sad-dt*1.4);c.rings=c.rings.map(r=>r+dt*2.2).filter(r=>r<1)}
 }
 let plaid;
@@ -296,12 +316,12 @@ function ringer(g,i,x,y,s,now){
   const bob=Math.sin(beatPhase*Math.PI*2)*(calm.matches?0:1.2+level*2.2);
   g.save();g.translate(x,y);g.scale(s,s*C.h);
   E(g,0,2,62*w,9,'#3b0a1055');
-  const hx=c.dir*h*27+bob*.7,hy=-122-h*20+Math.abs(bob)*.6,cx=-hx*.42,cy=-206+h*7,hdx=-hx*.75,hdy=-262+h*9+Math.abs(bob)*.5;
+  const sw=c.sway,am=c.amp,hx=c.dir*h*27*(1-am*.6)+bob*.7+sw*36,hy=-122-h*20+Math.abs(bob)*.6+Math.cos(c.ph*2)*7*am,cx=-hx*.42-sw*5,cy=-206+h*7,hdx=-hx*.75,hdy=-262+h*9+Math.abs(bob)*.5;
   // legs
-  for(const q of[-1,1]){const fx=q*27*w,kn=fx+q*(6+h*17);
-    L(g,[hx+q*14*w,hy+4,kn,-62,fx,-10],29*Math.sqrt(w),'#1d1a26');
-    L(g,[hx+q*14*w-5,hy+4,kn-5,-62,fx-5,-14],4,'#3a3549');
-    P(g,'#0e0b12',g=>{g.ellipse(fx+q*7,-6,20,9,0,0,7)});E(g,fx+q*10-4,-10,7,2.4,'#5a5468')}
+  for(const q of[-1,1]){const fx=q*27*w,up=Math.max(0,-sw*q)*15,kn=fx+q*(6+h*17+up*.7);
+    L(g,[hx+q*14*w,hy+4,kn,-62-up*.8,fx,-10-up],29*Math.sqrt(w),'#1d1a26');
+    L(g,[hx+q*14*w-5,hy+4,kn-5,-62-up*.8,fx-5,-14-up],4,'#3a3549');
+    P(g,'#0e0b12',g=>{g.ellipse(fx+q*7,-6-up,20,9,q*up*.02,0,7)});E(g,fx+q*10-4,-10-up,7,2.4,'#5a5468')}
   // arms, folded politely behind the back
   for(const q of[-1,1]){L(g,[cx+q*36*w,cy-20,cx+q*66*w,cy+30,hx+q*24*w,hy-20],21,'#e9dcc6');L(g,[cx+q*36*w-3,cy-20,cx+q*66*w-3,cy+26,hx+q*28*w,hy-24],12,'#fff9ee')}
   // torso
@@ -323,6 +343,9 @@ function ringer(g,i,x,y,s,now){
   g.translate(hx,hy+4);
   g.fillStyle='#f6bd3a';g.fillRect(-11,-9,22,17);g.fillStyle='#17131d';g.fillRect(-6,-5,12,9);
   for(const r of c.rings){g.globalAlpha=1-r;g.strokeStyle=LANE[i];g.lineWidth=5*(1-r)+1;g.beginPath();g.arc(Math.sin(-c.a)*44,44*Math.cos(c.a),30+r*62,0,7);g.stroke();g.globalAlpha=1}
+  // a streak behind a fast bell
+  const fast=clamp((Math.abs(c.av)-6)/9,0,1);
+  if(fast>0&&!calm.matches){const e=c.a+Math.PI/2,b=e-Math.sign(c.av)*(.5+fast*1.5);g.lineCap='round';for(let j=0;j<3;j++){g.globalAlpha=fast*(.5-j*.13);g.strokeStyle=j?LANE[i]:'#fff3c4';g.lineWidth=11-j*2;g.beginPath();g.arc(0,0,58-j*13,Math.min(e,b),Math.max(e,b));g.stroke()}g.globalAlpha=1}
   g.rotate(c.a);const z=1+Math.max(0,h)*.42;g.scale(z,z);
   L(g,[-4,2,-7,14],5,LANE[i]);L(g,[4,2,7,14],5,LANE[i]);
   bellShape(g,0,12,1,-c.av*.03);
@@ -336,8 +359,8 @@ function bellShape(g,x,y,s,clap=0){
   L(g,[-9,10,-12,26,-17,38],4,'#fff3c4');L(g,[-25,45,0,53,25,45],3,'#93590a');g.restore();
 }
 function head(g,i,C,c,x,y,now){
-  g.save();g.translate(x,y);g.rotate(-c.dir*c.h*.1);
-  const wild=level===2&&!c.sad,ow=c.h>.35||c.down;
+  g.save();g.translate(x,y);g.rotate(-c.dir*c.h*.1-c.sway*.16);
+  const wild=(level===2||c.m>.7)&&!c.sad,ow=c.h>.35||c.down;
   if(i===1){P(g,'#b9501f',g=>{g.ellipse(0,-6,33,34,0,0,7)});L(g,[-28,0,-40,30,-34,50],13,'#b9501f');L(g,[28,0,40,30,34,50],13,'#b9501f');E(g,-34,50,7,4,LANE[1]);E(g,34,50,7,4,LANE[1])}
   E(g,-26,0,6,8,C.shade);E(g,26,0,6,8,C.shade);
   P(g,C.skin,g=>{g.ellipse(0,0,26,31,0,0,7)});
@@ -352,7 +375,7 @@ function head(g,i,C,c,x,y,now){
   if(i===1){P(g,'#c95d28',g=>{g.moveTo(-25,4);g.quadraticCurveTo(0,10,25,4);g.quadraticCurveTo(26,40,0,58);g.quadraticCurveTo(-26,40,-25,4)});P(g,'#c95d28',g=>{g.moveTo(-26,-6);g.quadraticCurveTo(-22,-38,4,-34);g.quadraticCurveTo(26,-32,26,-6);g.quadraticCurveTo(14,-24,0,-22);g.quadraticCurveTo(-16,-22,-26,-6)})}
   if(i===2)P(g,'#1c0f0a',g=>{g.moveTo(-25,-10);g.lineTo(-27,-48);g.quadraticCurveTo(0,-56,27,-48);g.lineTo(25,-10);g.quadraticCurveTo(18,-22,0,-22);g.quadraticCurveTo(-18,-22,-25,-10)});
   if(i===3){P(g,'#fbf6ec',g=>{g.moveTo(-27,-2);g.quadraticCurveTo(-14,10,0,8);g.quadraticCurveTo(14,10,27,-2);g.quadraticCurveTo(34,36,0,46);g.quadraticCurveTo(-34,36,-27,-2)});
-    const f=c.a*14;P(g,'#d3203c',g=>{g.moveTo(-27,-17);g.quadraticCurveTo(-18,-54,14,-54);g.quadraticCurveTo(40+f,-44,38+f,-14);g.quadraticCurveTo(26,-26,27,-17)});E(g,38+f,-12,8,8,'#fff');g.fillStyle='#fff';g.beginPath();g.roundRect(-31,-25,62,13,7);g.fill()}
+    const f=Math.sin(c.a)*14-c.sway*16;P(g,'#d3203c',g=>{g.moveTo(-27,-17);g.quadraticCurveTo(-18,-54,14,-54);g.quadraticCurveTo(40+f,-44,38+f,-14);g.quadraticCurveTo(26,-26,27,-17)});E(g,38+f,-12,8,8,'#fff');g.fillStyle='#fff';g.beginPath();g.roundRect(-31,-25,62,13,7);g.fill()}
   // mouth
   const my=i===1||i===3?20:18;
   if(c.sad)L(g,[-7,my+3,0,my-4,7,my+3],3,'#5a1a20');
@@ -474,7 +497,7 @@ function tick(){
     if(G.o.watch&&t>=n.t){press(n.lane,n.t);continue}
     if(t>n.t+.15*DIFF[G.df].win)judge(n,3)}
   G.held.forEach((n,i)=>{if(!n)return;
-    while(n.next<Math.min(t,n.hold)){n.next+=.09;G.score+=10*mult();if(Math.round((n.next-n.from)/.09)%2)bell(n.midi,ac.currentTime,.12)}
+    while(n.next<Math.min(t,n.hold)){n.next+=.09;G.score+=10*mult();if(Math.round((n.next-n.from)/.09)%2)bell(n.midi,ac.currentTime,.09+.08*cast[i].m)}
     if(t>=n.hold){n.full=true;G.held[i]=null;cast[i].down=false;G.pops.push({lane:i,k:0,c:'#ffd766'});hud()}});
   if(t>G.end+1)finish();
 }
@@ -696,14 +719,14 @@ $('share').onclick=async()=>{if(!D.notes.length)return toast('Add some notes fir
 $('prev').onclick=preview;
 function preview(){if(pv)return stopPreview();if(!D.notes.length)return toast('Add some notes first');audio();
   const map=lanes(D),from=sel?Math.floor(sel.t/(D.beats*4))*D.beats*4:0,tk=15/D.bpm;
-  pv={t0:ac.currentTime+.15-from*tk,tk,beat:from/4,i:0,ns:D.notes.filter(n=>n.t>=from).map(n=>({t:n.t*tk,m:midi(n),lane:map.get(n)})),vis:0,song:D};$('prev').textContent='Stop'}
+  pv={t0:ac.currentTime+.15-from*tk,tk,beat:from/4,i:0,ns:D.notes.filter(n=>n.t>=from).map(n=>({t:n.t*tk,m:midi(n),lane:map.get(n),h:n.l>=8?n.l*tk*.8:0})),vis:0,song:D};$('prev').textContent='Stop'}
 function stopPreview(){if(!pv)return;pv=null;$('prev').textContent='Play';sheet.querySelectorAll('.gh').forEach(x=>x.innerHTML='')}
 function stepPreview(){
   if(!pv)return;const now=ac.currentTime,t=now-pv.t0;
   if(pv.song!==D)return stopPreview();
   while(pv.beat<D.bars*D.beats&&pv.t0+pv.beat*4*pv.tk<now+.15){backing(D,pv.beat,Math.max(now,pv.t0+pv.beat*4*pv.tk),1);pv.beat++}
   while(pv.i<pv.ns.length&&pv.ns[pv.i].t<t+.15){const n=pv.ns[pv.i++];bell(n.m,Math.max(now,pv.t0+n.t),.3)}
-  while(pv.vis<pv.ns.length&&pv.ns[pv.vis].t<=t)swing(pv.ns[pv.vis++].lane);
+  while(pv.vis<pv.ns.length&&pv.ns[pv.vis].t<=t){const n=pv.ns[pv.vis++];swing(n.lane,1,n.h)}
   beatPhase=((t/pv.tk/4)%1+1)%1;const tk=t/pv.tk;if(tk>=total())return stopPreview();
   sheet.querySelectorAll('.gh').forEach((x,i)=>{const q=sysAt[i],b=tk/(D.beats*4);const on=q&&tk>=0&&b>=q.b0&&b<q.b0+q.nb;x.innerHTML=on?`<path d="M${q.xt(tk)} ${Y0-SP*4-14}V${Y0+18}" stroke="#a3162e" stroke-width="3"/>`:'';
     if(on&&pv.sys!==i){pv.sys=i;x.closest('.sys').scrollIntoView({block:'nearest'})}})}
@@ -737,14 +760,14 @@ function scoreShow(t){
   // the first four bars of the Jingle Bells chorus
   const song=SONGS[0],map=lanes(song),tk=15/song.bpm,a=16*16,z=20*16;
   for(let b=a/4;b<z/4;b++)backing(song,b,t+CUE.dance+(b*4-a)*tk,2);
-  for(const n of song.notes)if(n.t>=a&&n.t<z){const q=CUE.dance+(n.t-a)*tk;bell(midi(n),t+q,.3);show.cues.push({t:q,l:map.get(n),p:1})}
+  for(const n of song.notes)if(n.t>=a&&n.t<z){const q=CUE.dance+(n.t-a)*tk;bell(midi(n),t+q,.3);show.cues.push({t:q,l:map.get(n),p:1,h:n.l>=8?n.l*tk*.8:0})}
   for(let i=0;i<170;i++)hiss(t+CUE.end-1.7+Math.random()*2.2,.03+Math.random()*.05,.04,900+Math.random()*1600,1.2);
   out=master;show.cues.sort((a,b)=>a.t-b.t)}
 const showTime=()=>show.t0===null||show.t0===Infinity?-1:performance.now()/1000-show.t0;
 function stepShow(now){
   const t=showTime();
   if(show.leaving!==null){show.out=ease((now-show.leaving)/650);layout();if(show.out>=1){show.t0=show.leaving=null;setView('menu');$('songs').querySelector('.go')?.focus({preventScroll:true})}return}
-  while(show.cues.length&&show.cues[0].t<=t){const c=show.cues.shift();swing(c.l,c.p)}
+  while(show.cues.length&&show.cues[0].t<=t){const c=show.cues.shift();swing(c.l,c.p,c.h)}
   level=t>=CUE.end?1:t>=CUE.finale?2:0;
   beatPhase=t>=CUE.dance?((t-CUE.dance)*SONGS[0].bpm/60)%1:(now/900)%1;
   if(t<CUE.end)return;
